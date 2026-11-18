@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Gaze Balls</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1220; font-family: system-ui, sans-serif; color: #e8eaf6; }
+  canvas { display: block; }
+  #overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(15,18,32,.92); z-index: 10; text-align: center; padding: 16px; }
+  #overlay h1 { margin: 0 0 12px; }
+  #overlay p { max-width: 520px; line-height: 1.5; color: #b8bdd8; }
+  button { font: inherit; padding: 10px 22px; border: 0; border-radius: 8px; background: #6c7cff; color: white; cursor: pointer; margin: 6px; }
+  .calib-dot { position: fixed; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: #ff5c7a; border: 3px solid white; cursor: pointer; z-index: 20; transition: opacity .2s; }
+  #hud { position: fixed; top: 10px; left: 12px; z-index: 5; font-size: 14px; color: #b8bdd8; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud"></div>
+
+<div id="overlay">
+  <h1>Gaze Balls</h1>
+  <p>The balls follow where you look. Allow camera access, then click each red dot <b>5 times while looking straight at it</b> to calibrate. Keep your head fairly still and your face well lit.</p>
+  <div>
+    <button id="startBtn">Start with eye tracking</button>
+    <button id="mouseBtn">Play with mouse instead</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const hud = document.getElementById('hud');
+const overlay = document.getElementById('overlay');
+
+function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
+addEventListener('resize', resize); resize();
+
+// ---------- Gaze state ----------
+// Raw predictions are jittery, so we smooth them with an exponential moving average.
+const gaze = { x: innerWidth / 2, y: innerHeight / 2, active: false };
+const SMOOTHING = 0.15;           // lower = smoother but laggier
+function feedGaze(x, y) {
+  gaze.x += (x - gaze.x) * SMOOTHING;
+  gaze.y += (y - gaze.y) * SMOOTHING;
+  gaze.active = true;
+}
+
+// ---------- Balls ----------
+const balls = Array.from({ length: 12 }, (_, i) => ({
+  x: Math.random() * innerWidth,
+  y: Math.random() * innerHeight,
+  vx: 0, vy: 0,
+  r: 12 + Math.random() * 18,
+  hue: (i * 30) % 360,
+}));
+
+function update() {
+  for (const b of balls) {
+    if (gaze.active) {
+      // Pull each ball toward the gaze point (spring-like force)
+      const dx = gaze.x - b.x, dy = gaze.y - b.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const force = Math.min(dist, 400) * 0.0025;
+      b.vx += (dx / dist) * force * 4;
+      b.vy += (dy / dist) * force * 4;
+    }
+    b.vx *= 0.95; b.vy *= 0.95;    // friction
+    b.x += b.vx; b.y += b.vy;
+
+    // Bounce off walls
+    if (b.x < b.r) { b.x = b.r; b.vx *= -0.8; }
+    if (b.x > canvas.width - b.r) { b.x = canvas.width - b.r; b.vx *= -0.8; }
+    if (b.y < b.r) { b.y = b.r; b.vy *= -0.8; }
+    if (b.y > canvas.height - b.r) { b.y = canvas.height - b.r; b.vy *= -0.8; }
+  }
+
+  // Simple ball-to-ball collisions so they don't all stack on one point
+  for (let i = 0; i < balls.length; i++) {
+    for (let j = i + 1; j < balls.length; j++) {
+      const a = balls[i], b = balls[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy), min = a.r + b.r;
+      if (d > 0 && d < min) {
+        const push = (min - d) / 2, nx = dx / d, ny = dy / d;
+        a.x -= nx * push; a.y -= ny * push;
+        b.x += nx * push; b.y += ny * push;
+      }
+    }
+  }
+}
+
+function draw() {
+  ctx.fillStyle = 'rgba(15,18,32,0.35)';  // translucent fill = motion trails
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  for (const b of balls) {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.fillStyle = `hsl(${b.hue} 85% 62%)`;
+    ctx.fill();
+  }
+
+  if (gaze.active) {   // show where the tracker thinks you're looking
+    ctx.beginPath();
+    ctx.arc(gaze.x, gaze.y, 20, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+}
+
+function loop() { update(); draw(); requestAnimationFrame(loop); }
+loop();
+
+// ---------- Eye tracking setup ----------
+// Load WebGazer from the first source that works
+// Official build first (same one the WebGazer demo uses), then a pinned older version.
+// Version is in the URL so you can switch: add ?wg=2 to the page URL to force the backup.
+const WEBGAZER_SOURCES = new URLSearchParams(location.search).get('wg') === '2'
+  ? ['https://cdn.jsdelivr.net/npm/webgazer@2.1.0/dist/webgazer.js']
+  : ['https://webgazer.cs.brown.edu/webgazer.js',
+     'https://cdn.jsdelivr.net/npm/webgazer@2.1.0/dist/webgazer.js'];
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('Could not load ' + src));
+    document.head.appendChild(s);
+  });
+}
+async function loadWebGazer() {
+  if (window.webgazer) return;
+  for (const src of WEBGAZER_SOURCES) {
+    try { hud.textContent = 'Loading eye-tracking library...'; await loadScript(src); if (window.webgazer) return; }
+    catch (e) { console.warn(e.message); }
+  }
+  throw new Error('Could not download the WebGazer library (check your internet connection or ad blocker).');
+}
+
+function showError(msg) {
+  overlay.style.display = 'flex';
+  overlay.querySelector('p').innerHTML = '<b style="color:#ff8a9a">Problem:</b> ' + msg;
+  hud.textContent = '';
+}
+
+async function startEyeTracking() {
+  // Camera only works on https:// or localhost, not by double-clicking the file
+  if (!window.isSecureContext) {
+    return showError('The camera needs a secure page. Run <code>python3 -m http.server 8000</code> in this folder and open <code>http://localhost:8000/gaze-balls.html</code>.');
+  }
+  overlay.style.display = 'none';
+
+  try {
+    await loadWebGazer();
+
+    // Check the camera ourselves first so we get a clear error if it's blocked or busy
+    hud.textContent = 'Waiting for camera permission (check the prompt by the address bar)...';
+    const test = await navigator.mediaDevices.getUserMedia({ video: true });
+    test.getTracks().forEach(t => t.stop());
+
+    hud.textContent = 'Loading face-tracking model (can take 10–30 seconds the first time)...';
+    webgazer.setRegression('ridge')
+      .setGazeListener((data) => { if (data) feedGaze(data.x, data.y); });
+
+    // Don't wait forever if the model download hangs
+    await Promise.race([
+      webgazer.begin(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('The face-tracking model took too long to load. A firewall or ad blocker may be blocking it. Try another network or disable the blocker for this page.')), 60000)),
+    ]);
+
+    webgazer.showVideoPreview(true)  // small webcam preview so you can check your face is framed
+            .showPredictionPoints(false)
+            .applyKalmanFilter(true); // built-in smoothing on top of ours
+
+    runCalibration();
+  } catch (err) {
+    console.error(err);
+    const name = err && err.name;
+    if (name === 'NotAllowedError') showError('Camera permission was denied. Click the camera icon in the address bar, allow it, and reload.');
+    else if (name === 'NotReadableError') showError('The camera is in use by another app (Zoom, Teams, FaceTime...). Close it and reload.');
+    else if (name === 'NotFoundError') showError('No camera was found.');
+    else showError((err.message || String(err)) +
+      '<br><br>Try reloading with <a style="color:#9aa6ff" href="?wg=2">the backup version of the library</a>, and check the Console (F12) for details.');
+  }
+}
+
+// 9-point calibration: each click while looking at the dot trains the model
+function runCalibration() {
+  const spots = [];
+  for (const fy of [0.1, 0.5, 0.9]) for (const fx of [0.1, 0.5, 0.9]) spots.push([fx, fy]);
+  let done = 0;
+  hud.textContent = 'Calibration: look at each red dot and click it 5 times';
+
+  for (const [fx, fy] of spots) {
+    const dot = document.createElement('div');
+    dot.className = 'calib-dot';
+    dot.style.left = fx * innerWidth + 'px';
+    dot.style.top = fy * innerHeight + 'px';
+    let clicks = 0;
+    dot.onclick = () => {
+      clicks++;
+      dot.style.opacity = 1 - clicks * 0.18;
+      if (clicks >= 5) {
+        dot.remove();
+        if (++done === spots.length) {
+          hud.textContent = 'Calibrated! Look around the screen. (Press C to recalibrate)';
+          webgazer.showVideoPreview(false);
+        }
+      }
+    };
+    document.body.appendChild(dot);
+  }
+}
+
+addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() === 'c' && window.webgazer && webgazer.isReady && webgazer.isReady()) {
+    webgazer.clearData();
+    webgazer.showVideoPreview(true);
+    runCalibration();
+  }
+});
+
+// Mouse fallback: handy for testing the game logic without the camera
+function startMouseMode() {
+  overlay.style.display = 'none';
+  hud.textContent = 'Mouse mode: balls follow your cursor';
+  addEventListener('mousemove', (e) => feedGaze(e.clientX, e.clientY));
+}
+
+document.getElementById('startBtn').onclick = startEyeTracking;
+document.getElementById('mouseBtn').onclick = startMouseMode;
+</script>
+</body>
+</html>

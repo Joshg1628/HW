@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Canvas Checkers Game</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: Arial, Helvetica, sans-serif;
+            background: #2b2118;
+            color: #f5ebe0;
+        }
+
+        h1 {
+            text-align: center;
+            margin: 0 0 6px 0;
+            font-size: 32px;
+            letter-spacing: 2px;
+        }
+
+        .subtitle {
+            text-align: center;
+            margin: 0 0 20px 0;
+            color: #c9b49a;
+        }
+
+        .container {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 24px;
+        }
+
+        .board-wrap {
+            background: #4a2f1b;
+            padding: 14px;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+            height: fit-content;
+        }
+
+        canvas {
+            display: block;
+            width: 640px;
+            max-width: 100%;
+            border: 3px solid #1c120a;
+            cursor: default;
+        }
+
+        .panel {
+            width: 300px;
+            background: #3a2a1d;
+            border-radius: 10px;
+            padding: 16px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+        }
+
+        .panel h2 {
+            font-size: 18px;
+            margin: 16px 0 8px 0;
+            border-bottom: 1px solid #5e4630;
+            padding-bottom: 4px;
+        }
+
+        .panel h2:first-child {
+            margin-top: 0;
+        }
+
+        .turn {
+            font-size: 22px;
+            font-weight: bold;
+            text-align: center;
+            padding: 10px;
+            border-radius: 6px;
+        }
+
+        .turn.red {
+            background: #b31414;
+        }
+
+        .turn.black {
+            background: #111111;
+            border: 1px solid #555;
+        }
+
+        .message {
+            min-height: 40px;
+            margin-top: 10px;
+            padding: 8px;
+            background: #2b2118;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+        }
+
+        th, td {
+            padding: 4px;
+            text-align: center;
+        }
+
+        th {
+            color: #c9b49a;
+        }
+
+        .red-text {
+            color: #ff6b6b;
+            font-weight: bold;
+        }
+
+        .black-text {
+            color: #bbbbbb;
+            font-weight: bold;
+        }
+
+        .row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 6px 0;
+            font-size: 14px;
+        }
+
+        button {
+            padding: 8px 12px;
+            font-size: 14px;
+            border: none;
+            border-radius: 5px;
+            background: #c98b3d;
+            color: #1c120a;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #e0a352;
+        }
+
+        button:disabled {
+            background: #6b5a48;
+            color: #999;
+            cursor: not-allowed;
+        }
+
+        select {
+            padding: 4px;
+            font-size: 14px;
+        }
+
+        .buttons {
+            display: flex;
+            gap: 8px;
+        }
+
+        .buttons button {
+            flex: 1;
+        }
+
+        #history {
+            height: 160px;
+            overflow-y: auto;
+            background: #2b2118;
+            border-radius: 6px;
+            margin: 0;
+            padding: 8px 8px 8px 34px;
+            font-family: "Courier New", monospace;
+            font-size: 13px;
+        }
+
+        .rules {
+            font-size: 13px;
+            color: #d8c8b4;
+            padding-left: 18px;
+            margin: 0;
+        }
+
+        .rules li {
+            margin-bottom: 4px;
+        }
+
+        .keys {
+            font-size: 12px;
+            color: #c9b49a;
+            margin-top: 8px;
+        }
+
+        /* ---------- Crazy effects styles ---------- */
+
+        body {
+            background: #0c0614;
+        }
+
+        .panel {
+            background: rgba(58, 42, 29, 0.85);
+        }
+
+        /* each title letter bounces */
+        .wave-letter {
+            display: inline-block;
+            animation: wave 1.6s ease-in-out infinite;
+        }
+
+        @keyframes wave {
+            0%, 100% { transform: translateY(0) rotate(0deg); }
+            50% { transform: translateY(-12px) rotate(-6deg); }
+        }
+
+        /* score numbers pop when they change */
+        .pop {
+            display: inline-block;
+            animation: pop 0.5s ease-out;
+        }
+
+        @keyframes pop {
+            0% { transform: scale(1); }
+            30% { transform: scale(2.2); color: #ffd700; text-shadow: 0 0 10px #ffd700; }
+            100% { transform: scale(1); }
+        }
+
+        /* the turn box glows */
+        .turn {
+            animation: glowpulse 0.8s infinite alternate;
+        }
+
+        @keyframes glowpulse {
+            from { box-shadow: 0 0 4px rgba(255, 255, 255, 0.2); }
+            to { box-shadow: 0 0 28px rgba(255, 255, 255, 0.8); }
+        }
+
+        /* buttons wobble on hover */
+        button:hover {
+            animation: wobble 0.4s;
+        }
+
+        @keyframes wobble {
+            0%, 100% { transform: rotate(0deg) scale(1.05); }
+            25% { transform: rotate(-4deg) scale(1.1); }
+            75% { transform: rotate(4deg) scale(1.1); }
+        }
+
+        /* effects turned off */
+        .no-fx .wave-letter,
+        .no-fx .turn,
+        .no-fx button:hover,
+        .no-fx .pop {
+            animation: none;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Canvas Checkers Game</h1>
+    <p class="subtitle">Classic 8x8 checkers drawn with HTML5 canvas</p>
+
+    <div class="container">
+
+        <!-- The game board -->
+        <div class="board-wrap">
+            <canvas id="board" width="640" height="640"></canvas>
+        </div>
+
+        <!-- Side panel -->
+        <div class="panel">
+
+            <h2>Turn</h2>
+            <div id="turnText" class="turn red">Red</div>
+            <div id="message" class="message">Red moves first.</div>
+
+            <h2>Score</h2>
+            <table>
+                <tr>
+                    <th></th>
+                    <th>Pieces</th>
+                    <th>Kings</th>
+                    <th>Captured</th>
+                </tr>
+                <tr>
+                    <td class="red-text">Red</td>
+                    <td id="redLeft">12</td>
+                    <td id="redKings">0</td>
+                    <td id="redCaptured">0</td>
+                </tr>
+                <tr>
+                    <td class="black-text">Black</td>
+                    <td id="blackLeft">12</td>
+                    <td id="blackKings">0</td>
+                    <td id="blackCaptured">0</td>
+                </tr>
+            </table>
+            <div class="row">
+                <span>Turns played: <b id="moveCount">0</b></span>
+                <span>Time: <b id="timer">00:00</b></span>
+            </div>
+
+            <h2>Game</h2>
+            <div class="buttons">
+                <button id="newGameBtn">New Game</button>
+                <button id="undoBtn">Undo</button>
+            </div>
+
+            <h2>Settings</h2>
+            <div class="row">
+                <label for="modeSelect">Mode</label>
+                <select id="modeSelect">
+                    <option value="ai">1 Player (vs Computer)</option>
+                    <option value="pvp">2 Players</option>
+                </select>
+            </div>
+            <div class="row">
+                <label for="difficultySelect">Computer level</label>
+                <select id="difficultySelect">
+                    <option value="easy">Easy</option>
+                    <option value="normal" selected>Normal</option>
+                    <option value="hard">Hard</option>
+                </select>
+            </div>
+            <div class="row">
+                <label for="hintsCheck">Show movable pieces</label>
+                <input type="checkbox" id="hintsCheck" checked>
+            </div>
+            <div class="row">
+                <label for="effectsCheck">CRAZY effects</label>
+                <input type="checkbox" id="effectsCheck" checked>
+            </div>
+            <div class="row">
+                <label for="soundCheck">Sound</label>
+                <input type="checkbox" id="soundCheck" checked>
+            </div>
+
+            <h2>Move History</h2>
+            <ol id="history"></ol>
+
+            <h2>Rules</h2>
+            <ul class="rules">
+                <li>Red moves first. Players take turns.</li>
+                <li>Pieces move diagonally forward one square onto dark squares.</li>
+                <li>Jump over an enemy piece to capture it.</li>
+                <li>If a capture is possible, you <b>must</b> capture.</li>
+                <li>After a jump, keep jumping with the same piece if you can.</li>
+                <li>Reach the far row to become a <b>King</b>. Kings move forward and backward.</li>
+                <li>Becoming a King ends your turn.</li>
+                <li>You win when the other player has no pieces or no legal moves.</li>
+                <li>80 turns in a row with only king moves and no captures is a draw.</li>
+            </ul>
+            <div class="keys">Keys: N = new game, U = undo, Esc = deselect</div>
+        </div>
+    </div>
+
+    <script src="canvascheckers.js"></script>
+</body>
+</html>
